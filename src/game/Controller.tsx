@@ -15,14 +15,19 @@ const PLAYER_LABELS: Record<number, string> = {
 }
 
 type Phase = 'idle' | 'descending' | 'ascending'
+type Screen = 'connecting' | 'waiting' | 'playing' | 'timeup'
 
 export default function Controller() {
   const socketRef = useRef<Socket | null>(null)
-  const [connected, setConnected] = useState(false)
+  const slotRef = useRef<number | null>(null)
+
+  const [screen, setScreen] = useState<Screen>('connecting')
   const [slot, setSlot] = useState<number | null>(null)
-  const [full, setFull] = useState(false)
   const [phase, setPhase] = useState<Phase>('idle')
   const [score, setScore] = useState(0)
+  const [timeLeft, setTimeLeft] = useState(25)
+  const [queuePosition, setQueuePosition] = useState(1)
+  const [queueTotal, setQueueTotal] = useState(1)
   const [winColor, setWinColor] = useState<string | null>(null)
 
   useEffect(() => {
@@ -32,26 +37,41 @@ export default function Controller() {
     })
     socketRef.current = socket
 
-    socket.on('connect', () => setConnected(true))
-    socket.on('disconnect', () => { setConnected(false); setSlot(null) })
+    socket.on('connect', () => setScreen(s => s === 'connecting' ? 'connecting' : s))
+    socket.on('disconnect', () => { setScreen('connecting'); setSlot(null); slotRef.current = null })
 
-    socket.on('assigned', ({ slot: s, color: _c }: { slot: number; color: string }) => {
+    socket.on('assigned', ({ slot: s }: { slot: number; color: string }) => {
       setSlot(s)
-      setFull(false)
+      slotRef.current = s
+      setPhase('idle')
+      setTimeLeft(25)
+      setScreen('playing')
     })
 
-    socket.on('full', () => setFull(true))
+    socket.on('queue_position', ({ position, total }: { position: number; total: number }) => {
+      setQueuePosition(position)
+      setQueueTotal(total)
+      setScreen('waiting')
+    })
 
-    socket.on('state', (s: { players: Array<{ slot: number; phase: Phase; score: number }> }) => {
-      const me = s.players.find(p => p.slot === slot)
-      if (me) {
-        setPhase(me.phase)
-        setScore(me.score)
-      }
+    socket.on('time_up', () => {
+      setScreen('timeup')
+      setSlot(null)
+      slotRef.current = null
+    })
+
+    socket.on('state', (s: { players: Array<{ slot: number; phase: Phase; score: number; timeLeft: number }> }) => {
+      const mySlot = slotRef.current
+      if (!mySlot) return
+      const me = s.players.find(p => p.slot === mySlot)
+      if (!me) return
+      setPhase(me.phase)
+      setScore(me.score)
+      setTimeLeft(me.timeLeft)
     })
 
     socket.on('win', (ev: { prize: { color: string }; slot: number }) => {
-      if (ev.slot === slot) {
+      if (ev.slot === slotRef.current) {
         setWinColor(ev.prize?.color || '#ccc')
         if (navigator.vibrate) navigator.vibrate([150, 80, 150])
         setTimeout(() => setWinColor(null), 2200)
@@ -59,64 +79,119 @@ export default function Controller() {
     })
 
     return () => { socket.disconnect() }
-  }, [slot])
+  }, [])
 
   const sendMove = useCallback((dir: 'left' | 'right' | 'stop') => {
     socketRef.current?.emit('move', { dir })
   }, [])
 
   const sendGrab = useCallback(() => {
-    if (phase !== 'idle') return
     socketRef.current?.emit('grab')
     if (navigator.vibrate) navigator.vibrate(60)
-  }, [phase])
+  }, [])
 
-  const isBusy = phase !== 'idle'
+  const sendRequeue = useCallback(() => {
+    socketRef.current?.emit('requeue')
+    setScreen('waiting')
+    setQueuePosition(999)
+  }, [])
+
   const color = slot ? PLAYER_COLORS[slot] : '#888'
+  const isBusy = phase !== 'idle'
 
-  // ---- Full screen ----
-  if (full) {
-    return (
-      <div style={outerStyle('#f4f0eb')}>
-        <div style={{ textAlign: 'center', padding: 40 }}>
-          <div style={{ fontSize: 48, marginBottom: 20 }}>🎰</div>
-          <div style={{ fontWeight: 900, fontSize: 22, color: '#1a1a1a', letterSpacing: 1 }}>
-            MACHINE COMPLÈTE
-          </div>
-          <div style={{ color: '#888', fontSize: 14, marginTop: 10 }}>
-            3 joueurs déjà connectés.<br />Attends qu'une place se libère.
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // ---- Not connected / no slot yet ----
-  if (!connected || !slot) {
+  // ---- Connecting ----
+  if (screen === 'connecting') {
     return (
       <div style={outerStyle('#f4f0eb')}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 36, marginBottom: 16 }}>⏳</div>
-          <div style={{ fontWeight: 700, fontSize: 16, color: '#888' }}>
-            {connected ? 'Attribution du slot…' : 'Connexion…'}
+          <div style={{ fontWeight: 700, fontSize: 16, color: '#888' }}>Connexion…</div>
+        </div>
+      </div>
+    )
+  }
+
+  // ---- Waiting in queue ----
+  if (screen === 'waiting') {
+    return (
+      <div style={outerStyle('#f4f0eb')}>
+        <div style={{ textAlign: 'center', padding: '0 32px' }}>
+          <div style={{ fontSize: 48, marginBottom: 16 }}>🎰</div>
+          <div style={{
+            fontWeight: 900, fontSize: 20, color: '#1a1a1a',
+            letterSpacing: 1, marginBottom: 8,
+          }}>
+            EN FILE D'ATTENTE
+          </div>
+          <div style={{
+            background: '#fff', borderRadius: 16,
+            padding: '20px 32px', marginTop: 20,
+            boxShadow: '0 2px 12px rgba(0,0,0,0.08)',
+            border: '1px solid #e0dbd4',
+          }}>
+            <div style={{ fontSize: 48, fontWeight: 900, color: '#1a1a1a', lineHeight: 1 }}>
+              {queuePosition === 999 ? '…' : queuePosition}
+            </div>
+            <div style={{ fontSize: 13, color: '#888', marginTop: 6 }}>
+              {queueTotal > 1 ? `sur ${queueTotal} en attente` : 'prochain à jouer'}
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: '#aaa', marginTop: 24 }}>
+            Tu seras assigné automatiquement quand une place se libère
           </div>
         </div>
       </div>
     )
   }
+
+  // ---- Time's up ----
+  if (screen === 'timeup') {
+    return (
+      <div style={outerStyle('#f4f0eb')}>
+        <div style={{ textAlign: 'center', padding: '0 32px' }}>
+          <div style={{ fontSize: 56, marginBottom: 12 }}>⏰</div>
+          <div style={{
+            fontWeight: 900, fontSize: 26, color: '#e74c3c',
+            letterSpacing: 2, marginBottom: 8,
+          }}>
+            TEMPS ÉCOULÉ
+          </div>
+          <div style={{ fontSize: 14, color: '#888', marginBottom: 32 }}>
+            Ton temps de jeu est terminé.
+          </div>
+          <button
+            style={{
+              width: 200, height: 56, borderRadius: 28,
+              background: '#1a1a1a', color: '#fff',
+              fontSize: 16, fontWeight: 900, letterSpacing: 2,
+              border: 'none', cursor: 'pointer',
+              boxShadow: '0 6px 20px rgba(0,0,0,0.2)',
+            }}
+            onClick={sendRequeue}
+          >
+            REJOUER
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  // ---- Playing ----
+  const urgency = timeLeft <= 5 ? 'red' : timeLeft <= 10 ? 'orange' : 'green'
+  const timerColor = urgency === 'red' ? '#e74c3c' : urgency === 'orange' ? '#e67e22' : '#27ae60'
 
   return (
     <div style={outerStyle('#f4f0eb')}>
       {/* Header */}
       <div style={{
-        height: 56, flexShrink: 0,
+        height: 56, flexShrink: 0, width: '100%',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '0 20px', background: '#fff', borderBottom: '1px solid #e8e4e0',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 12, height: 12, borderRadius: '50%', background: color }} />
           <span style={{ fontWeight: 900, fontSize: 16, color: '#1a1a1a', letterSpacing: 1 }}>
-            {PLAYER_LABELS[slot]}
+            {slot ? PLAYER_LABELS[slot] : ''}
           </span>
         </div>
         <span style={{ fontWeight: 700, fontSize: 14, color: '#1a1a1a' }}>🏆 {score}</span>
@@ -139,8 +214,34 @@ export default function Controller() {
         </div>
       )}
 
+      {/* Timer */}
+      <div style={{
+        padding: '14px 0 0', flexShrink: 0,
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+      }}>
+        <div style={{
+          fontSize: 52, fontWeight: 900, lineHeight: 1,
+          color: timerColor,
+          transition: 'color 0.4s',
+          fontVariantNumeric: 'tabular-nums',
+        }}>
+          {timeLeft}
+        </div>
+        <div style={{ fontSize: 10, color: '#bbb', letterSpacing: 1 }}>SECONDES</div>
+        {/* Timer bar */}
+        <div style={{
+          width: 160, height: 4, background: '#e8e4e0', borderRadius: 2, overflow: 'hidden',
+        }}>
+          <div style={{
+            height: '100%', background: timerColor,
+            width: `${(timeLeft / 25) * 100}%`,
+            transition: 'width 1s linear, background 0.4s',
+          }} />
+        </div>
+      </div>
+
       {/* Status pill */}
-      <div style={{ padding: '16px 0 0', display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
+      <div style={{ padding: '10px 0 0', display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
         <div style={{
           background: isBusy ? color : '#fff',
           color: isBusy ? '#fff' : '#aaa',
@@ -156,7 +257,7 @@ export default function Controller() {
       {/* Controls */}
       <div style={{
         flex: 1, display: 'flex', flexDirection: 'column',
-        alignItems: 'center', justifyContent: 'center', gap: 32, padding: 24,
+        alignItems: 'center', justifyContent: 'center', gap: 28, padding: 24,
       }}>
         <div style={{ display: 'flex', gap: 24 }}>
           <DirBtn label="◀" accent={color} disabled={isBusy} onStart={() => sendMove('left')} onEnd={() => sendMove('stop')} />

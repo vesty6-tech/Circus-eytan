@@ -3,6 +3,7 @@ import { io, Socket } from 'socket.io-client'
 import QRCode from 'qrcode'
 
 const SOCKET_URL = import.meta.env.DEV ? 'http://localhost:3001' : window.location.origin
+const TURN_DURATION = 25
 
 const PLAYER_COLORS: Record<number, string> = {
   1: '#e74c3c',
@@ -22,6 +23,7 @@ interface PlayerState {
   phase: 'idle' | 'descending' | 'ascending'
   grabbedPrizeId: number | null
   score: number
+  timeLeft: number
 }
 
 interface Prize {
@@ -36,6 +38,7 @@ interface GameState {
   players: PlayerState[]
   prizes: Prize[]
   playerCount: number
+  queueLength: number
 }
 
 interface WinEvent {
@@ -197,6 +200,7 @@ export default function GameScreen() {
   const [winEvent, setWinEvent] = useState<WinEvent | null>(null)
   const [scores, setScores] = useState<Record<number, number>>({})
   const [playerCount, setPlayerCount] = useState(0)
+  const [queueLength, setQueueLength] = useState(0)
   const [controllerUrl, setControllerUrl] = useState('')
 
   useEffect(() => {
@@ -222,6 +226,7 @@ export default function GameScreen() {
     socket.on('state', (s: GameState) => {
       stateRef.current = s
       setPlayerCount(s.playerCount)
+      setQueueLength(s.queueLength ?? 0)
       const sc: Record<number, number> = {}
       s.players.forEach(p => { sc[p.slot] = p.score })
       setScores(sc)
@@ -311,6 +316,21 @@ export default function GameScreen() {
             drawBall(ctx, clawPixelX, clawPixelY + 44 * (W / 500), ballR, prize.color)
           }
         }
+
+        // Timer badge at top of glass column
+        const tl = player.timeLeft ?? TURN_DURATION
+        const badgeColor = tl > 10 ? '#27ae60' : tl > 5 ? '#e67e22' : '#e74c3c'
+        const tw = 38, th = 22
+        const bx = clawPixelX - tw / 2
+        const by = gY + 4
+        ctx.fillStyle = badgeColor
+        rrect(ctx, bx, by, tw, th, 6)
+        ctx.fill()
+        ctx.fillStyle = '#fff'
+        ctx.font = `bold ${13}px sans-serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(`${tl}s`, clawPixelX, by + th / 2)
       })
 
       // "Waiting" if no players
@@ -434,14 +454,25 @@ export default function GameScreen() {
             ↑ Scanne le QR ou tape l'URL sur ton téléphone
           </div>
         </div>
-        {/* Player color legend */}
-        <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {[1, 2, 3].map(s => (
-            <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div style={{ width: 8, height: 8, borderRadius: '50%', background: PLAYER_COLORS[s as 1|2|3] }} />
-              <span style={{ fontSize: 11, color: '#888' }}>Joueur {s}</span>
+        {/* Queue + legend */}
+        <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
+          {queueLength > 0 && (
+            <div style={{
+              background: '#fff3cd', border: '1px solid #f0ad4e',
+              borderRadius: 20, padding: '3px 12px',
+              fontSize: 11, fontWeight: 700, color: '#856404',
+            }}>
+              ⏳ {queueLength} en attente
             </div>
-          ))}
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {[1, 2, 3].map(s => (
+              <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ width: 8, height: 8, borderRadius: '50%', background: PLAYER_COLORS[s as 1|2|3] }} />
+                <span style={{ fontSize: 11, color: '#888' }}>Joueur {s}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
