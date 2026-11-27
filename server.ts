@@ -16,7 +16,6 @@ interface Prize {
   id: number
   x: number    // 0-100 (% horizontal in glass)
   y: number    // 0-100 (% vertical in glass)
-  emoji: string
   color: string
   grabbed: boolean
 }
@@ -33,19 +32,45 @@ interface GameState {
   isMovingRight: boolean
 }
 
-// ---- Initial prizes ----
+// ---- Initial prizes — pastel ball pile (Lucky Grab style) ----
+// Arranged in staggered rows like a ball pit
+
+const SILVER = '#c2c8d4'
+const CREAM  = '#e8e2d8'
+const YELLOW = '#e8d880'
+const PINK   = '#f0b8cc'
+const BLUE   = '#a8c8e8'
+const GREEN  = '#b4dca8'
 
 const INITIAL_PRIZES: Prize[] = [
-  { id: 1,  x: 12, y: 70, emoji: '🧸', color: '#ff6b6b', grabbed: false },
-  { id: 2,  x: 25, y: 78, emoji: '🐻', color: '#ffd700', grabbed: false },
-  { id: 3,  x: 40, y: 68, emoji: '🦊', color: '#ff9f43', grabbed: false },
-  { id: 4,  x: 54, y: 76, emoji: '🐱', color: '#a29bfe', grabbed: false },
-  { id: 5,  x: 68, y: 71, emoji: '🐸', color: '#00b894', grabbed: false },
-  { id: 6,  x: 82, y: 80, emoji: '🦋', color: '#fd79a8', grabbed: false },
-  { id: 7,  x: 20, y: 58, emoji: '⭐', color: '#fdcb6e', grabbed: false },
-  { id: 8,  x: 48, y: 86, emoji: '🌸', color: '#e17055', grabbed: false },
-  { id: 9,  x: 72, y: 62, emoji: '🎀', color: '#a29bfe', grabbed: false },
-  { id: 10, x: 35, y: 90, emoji: '🐧', color: '#74b9ff', grabbed: false },
+  // Row 1 — bottom, 7 balls, y≈90
+  { id: 1,  x: 7,  y: 90, color: SILVER, grabbed: false },
+  { id: 2,  x: 21, y: 90, color: CREAM,  grabbed: false },
+  { id: 3,  x: 35, y: 90, color: SILVER, grabbed: false },
+  { id: 4,  x: 49, y: 90, color: YELLOW, grabbed: false },
+  { id: 5,  x: 63, y: 90, color: CREAM,  grabbed: false },
+  { id: 6,  x: 77, y: 90, color: SILVER, grabbed: false },
+  { id: 7,  x: 91, y: 90, color: PINK,   grabbed: false },
+  // Row 2 — y≈79, 6 balls (staggered)
+  { id: 8,  x: 14, y: 79, color: GREEN,  grabbed: false },
+  { id: 9,  x: 28, y: 79, color: SILVER, grabbed: false },
+  { id: 10, x: 42, y: 79, color: CREAM,  grabbed: false },
+  { id: 11, x: 56, y: 79, color: BLUE,   grabbed: false },
+  { id: 12, x: 70, y: 79, color: SILVER, grabbed: false },
+  { id: 13, x: 84, y: 79, color: YELLOW, grabbed: false },
+  // Row 3 — y≈68, 6 balls
+  { id: 14, x: 7,  y: 68, color: CREAM,  grabbed: false },
+  { id: 15, x: 21, y: 68, color: PINK,   grabbed: false },
+  { id: 16, x: 35, y: 68, color: SILVER, grabbed: false },
+  { id: 17, x: 49, y: 68, color: GREEN,  grabbed: false },
+  { id: 18, x: 63, y: 68, color: CREAM,  grabbed: false },
+  { id: 19, x: 77, y: 68, color: BLUE,   grabbed: false },
+  // Row 4 — y≈57, 5 balls
+  { id: 20, x: 14, y: 57, color: SILVER, grabbed: false },
+  { id: 21, x: 28, y: 57, color: YELLOW, grabbed: false },
+  { id: 22, x: 42, y: 57, color: PINK,   grabbed: false },
+  { id: 23, x: 56, y: 57, color: SILVER, grabbed: false },
+  { id: 24, x: 70, y: 57, color: GREEN,  grabbed: false },
 ]
 
 function freshPrizes(): Prize[] {
